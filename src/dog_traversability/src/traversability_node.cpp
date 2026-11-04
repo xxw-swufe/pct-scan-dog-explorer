@@ -233,7 +233,7 @@ private:
     }
   }
 
-  rclcpp::Time nowOr(const builtin_interfaces::msg::Time & stamp) const
+  rclcpp::Time nowOr(const builtin_interfaces::msg::Time & stamp)
   {
     if (stamp.sec == 0 && stamp.nanosec == 0) {
       return get_clock()->now();

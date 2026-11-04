@@ -1,0 +1,24 @@
+chassis_safety_bridge:
+  ros__parameters:
+    mode: "sim"                  # 'sim', 'replay', 'robot'
+    enable_real_hardware: false  # SAFETY INTERLOCK: Must be explicitly true for robot motion
+    watchdog_timeout_sec: 0.5    # Seconds before auto-stop
+    max_linear_x: 0.30           # m/s
+    max_angular_z: 0.60          # rad/s
+    input_topic: "/cmd_vel"
+    output_topic: "/hardware/cmd_vel"
+
+pointcloud_converter:
+  ros__parameters:
+    input_topic: "/livox/lidar_points"
+    output_topic: "/lidar/points"
+    target_frame: "lidar_link"
+
+odom_tf_bridge:
+  ros__parameters:
+    mode: "sim"
+    input_odom_topic: "/pointlio/odom"
+    output_odom_topic: "/odom"
+    publish_tf: false
+    odom_frame: "odom"
+    base_frame: "base_link"

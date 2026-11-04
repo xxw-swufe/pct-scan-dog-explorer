@@ -26,6 +26,7 @@ from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithP
 from nav_msgs.msg import OccupancyGrid
 
 from dog_vision.depth_localizer import DepthLocalizer
+from dog_vision.inference_backend import create_inference_backend
 from dog_vision.target_filter import DetectionBox, TargetFilter
 from dog_vision.target_tracker import TargetTracker
 
@@ -44,34 +45,17 @@ def numpy_to_imgmsg(img: np.ndarray, encoding: str = 'bgr8', header=None) -> Ima
 
 
 class YoloOnnxDetector:
-    def __init__(self, model_path: str, min_conf: float = 0.60):
+    def __init__(self, model_path: str, min_conf: float = 0.60, backend_type: str = 'onnx'):
         self.model_path = model_path
         self.min_conf = min_conf
-        self.session = None
-        self.input_name = None
-        self.output_name = None
-        self.input_shape = (640, 640)
-
-        if os.path.exists(model_path):
-            try:
-                import onnxruntime as ort
-                opts = ort.SessionOptions()
-                opts.intra_op_num_threads = 2
-                self.session = ort.InferenceSession(model_path, opts, providers=['CPUExecutionProvider'])
-                self.input_name = self.session.get_inputs()[0].name
-                shape = self.session.get_inputs()[0].shape
-                if len(shape) == 4 and isinstance(shape[2], int) and isinstance(shape[3], int):
-                    self.input_shape = (shape[2], shape[3])
-                self.output_name = self.session.get_outputs()[0].name
-            except Exception as e:
-                print(f"[YoloOnnxDetector] Warning: Could not initialize ONNX session: {e}")
-                self.session = None
+        self.backend = create_inference_backend(model_path, backend_type)
+        self.input_shape = self.backend.input_shape
 
     def is_ready(self) -> bool:
-        return self.session is not None
+        return self.backend.is_ready
 
     def detect(self, bgr_img: np.ndarray) -> List[DetectionBox]:
-        if self.session is None:
+        if not self.is_ready():
             return []
 
         orig_h, orig_w = bgr_img.shape[:2]
@@ -92,9 +76,12 @@ class YoloOnnxDetector:
         blob = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         blob = np.transpose(blob, (2, 0, 1))[np.newaxis, ...]
 
-        outputs = self.session.run([self.output_name], {self.input_name: blob})[0]
+        outputs = self.backend.forward(blob)
+        if outputs is None:
+            return []
+
         # YOLOv8 format: [1, 4 + num_classes, num_anchors]
-        out = outputs[0]
+        out = outputs[0] if len(outputs.shape) == 3 else outputs
         if out.shape[0] < out.shape[1]:
             out = out.T  # Transpose to [num_anchors, 4 + num_classes]
 
@@ -201,6 +188,7 @@ class DogVisionNode(Node):
 
         self.declare_parameter('model_type', 'yolo')
         self.declare_parameter('model_path', '')
+        self.declare_parameter('backend_type', 'onnx')
         self.declare_parameter('target_class', 'orange_box')
         self.declare_parameter('min_confidence', 0.60)
 
@@ -223,6 +211,7 @@ class DogVisionNode(Node):
         # Read params
         self.model_type = self.get_parameter('model_type').value
         model_path = self.get_parameter('model_path').value
+        backend_type = self.get_parameter('backend_type').value
         min_conf = self.get_parameter('min_confidence').value
         h_min = self.get_parameter('hsv_h_min').value
         h_max = self.get_parameter('hsv_h_max').value
@@ -250,7 +239,7 @@ class DogVisionNode(Node):
                 model_path = '/home/w/dog_explorer_ws/src/dog_vision/models/orange_box_yolov8n.onnx'
 
         # Initialize detector engines
-        self.yolo_detector = YoloOnnxDetector(model_path, min_conf=min_conf)
+        self.yolo_detector = YoloOnnxDetector(model_path, min_conf=min_conf, backend_type=backend_type)
         self.hsv_detector = HsvColorDetector(
             hsv_h_min=h_min, hsv_h_max=h_max,
             hsv_s_min=s_min, hsv_s_max=s_max,

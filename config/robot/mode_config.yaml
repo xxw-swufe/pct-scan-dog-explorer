@@ -1,0 +1,30 @@
+# Configuration for Mode: ROBOT (Real Quadruped Deployment on RK3588S)
+mode: "robot"
+use_sim_time: false
+
+# Sensor Topics (Fed by Livox driver, RealSense driver, and LiDAR-IMU SLAM)
+lidar_topic: "/lidar/points"
+odom_topic: "/odom"
+cmd_vel_topic: "/cmd_vel"
+camera_color_topic: "/camera/color/image_raw"
+camera_depth_topic: "/camera/depth/image_raw"
+camera_info_topic: "/camera/color/camera_info"
+
+# Frames & Transforms
+global_frame: "map"
+odom_frame: "odom"
+base_frame: "base_link"
+lidar_frame: "lidar_link"
+camera_optical_frame: "camera_optical_frame"
+
+# Static TF Management: STRICTLY FALSE. Real SLAM publishes map -> odom or odom -> base_link
+publish_static_map_odom_tf: false
+
+# Hardware Safety Interlocks: DEFAULT FALSE! Must be explicitly unlocked after safety checks
+enable_hardware_output: false
+hardware_cmd_vel_topic: "/hardware/cmd_vel"
+
+# Kinematic and Watchdog Constraints
+watchdog_timeout_sec: 0.5
+max_linear_x: 0.30           # m/s Safe creep velocity
+max_angular_z: 0.60          # rad/s Safe yaw turning rate

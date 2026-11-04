@@ -1,0 +1,27 @@
+# Configuration for Mode: SIM (Gazebo Harmonic Simulation)
+mode: "sim"
+use_sim_time: true
+
+# Sensor Topics
+lidar_topic: "/lidar/points"
+odom_topic: "/odom"
+cmd_vel_topic: "/cmd_vel"
+camera_color_topic: "/camera/color/image_raw"
+camera_depth_topic: "/camera/depth/image_raw"
+camera_info_topic: "/camera/color/camera_info"
+
+# Frames & Transforms
+global_frame: "map"
+odom_frame: "odom"
+base_frame: "base_link"
+lidar_frame: "lidar_link"
+camera_optical_frame: "camera_optical_frame"
+
+# Static TF Management: In sim, static transform from map to initial spawn odom
+publish_static_map_odom_tf: true
+sim_spawn_x: 1.2
+sim_spawn_y: 1.2
+sim_spawn_yaw: 0.0
+
+# Hardware Safety Interlocks
+enable_hardware_output: false

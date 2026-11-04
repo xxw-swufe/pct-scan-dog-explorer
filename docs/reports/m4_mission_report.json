@@ -1,0 +1,27 @@
+{
+  "mission": "find_orange_box",
+  "status": "TARGET_FOUND",
+  "target_detected": true,
+  "target_localized": true,
+  "approach_succeeded": true,
+  "target_estimated_map": [
+    10.502,
+    1.65,
+    0.234
+  ],
+  "target_ground_truth": [
+    10.5,
+    1.8,
+    0.225
+  ],
+  "localization_error_xy_m": 0.1499,
+  "final_robot_pose": [
+    9.359,
+    1.98,
+    -0.465
+  ],
+  "distance_to_box_m": 1.19,
+  "robot_linear_velocity_mps": 0.0,
+  "collision_count": 0,
+  "elapsed_sec": 237.4
+}

@@ -1,0 +1,16 @@
+# Factory ZSL-1 values used by M1. Planning footprint comes from
+# robot_para.robot_size in config_zsibot_zsl_one.yaml.
+# SLAM config slam_robot_size height is 0.5 m; the collision envelope
+# uses the planner height 0.6 m, which includes the lidar.
+robot_size_m: [0.60, 0.40, 0.60]  # length, width, height
+lidar_xyz_m: [0.16, 0.0, 0.50]
+# Row-major rotation of the factory base_link_to_lidar_transform.
+# Trace is about -1: the MID-360 is inverted, not an identity mount.
+lidar_rotation_row_major:
+  [-0.910548, -0.00628453, 0.413355,
+   -0.00628453, -0.999558, -0.0290407,
+   0.413355, -0.0290407, 0.910107]
+# Equivalent URDF/SDF fixed-axis rpy (roll, pitch, yaw), radians.
+lidar_rpy_rad: [-0.03189828194992007, -0.4261356106387825, -3.1346908425794666]
+lidar_blind_m: 0.5
+lidar_type: mid360_fov_stand_in

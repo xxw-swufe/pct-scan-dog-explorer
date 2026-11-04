@@ -1,0 +1,20 @@
+# Body-envelope traversability. Smac 2D consumes /traversability_map.
+traversability_node:
+  ros__parameters:
+    use_sim_time: true
+    octomap_topic: /octomap_binary
+    cloud_topic: /lidar/points
+    map_frame: map
+    robot_frame: base_link
+    resolution: 0.05
+    robot_length: 0.60
+    robot_width: 0.40
+    robot_height: 0.60
+    footprint_padding: 0.02
+    # sqrt((0.30+0.02)^2 + (0.20+0.02)^2)
+    circumscribed_radius: 0.389
+    body_clearance: 0.12
+    ground_max_z: 0.25
+    max_step: 0.10
+    max_slope_deg: 15.0
+    local_size: 8.0

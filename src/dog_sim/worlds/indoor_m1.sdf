@@ -1,0 +1,397 @@
+<?xml version="1.0" ?>
+<!--
+  Flat indoor world for M1. The robot is a vx+wz stand-in, not a legged gait.
+  Lidar FOV matches a Livox MID-360 (360 deg by -7..+52 deg) after the factory
+  inverted mount. The scan pattern itself is a repeating grid, not Livox
+  non-repetitive scanning. Minimum range is the factory blind distance 0.5 m.
+-->
+<sdf version="1.8">
+  <world name="indoor_m1">
+    <physics name="physics" type="ignored">
+      <max_step_size>0.002</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.4 0.2 -0.9</direction>
+    </light>
+
+    <model name="floor">
+      <static>true</static>
+      <pose>7 4 -0.05 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>20 12 0.1</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>20 12 0.1</size></box></geometry>
+          <material>
+            <ambient>0.72 0.74 0.70 1</ambient>
+            <diffuse>0.72 0.74 0.70 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_south">
+      <static>true</static>
+      <pose>7 0 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>14.24 0.12 2.2</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>14.24 0.12 2.2</size></box></geometry>
+          <material><ambient>0.86 0.86 0.84 1</ambient><diffuse>0.86 0.86 0.84 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_north">
+      <static>true</static>
+      <pose>7 8 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>14.24 0.12 2.2</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>14.24 0.12 2.2</size></box></geometry>
+          <material><ambient>0.86 0.86 0.84 1</ambient><diffuse>0.86 0.86 0.84 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_west">
+      <static>true</static>
+      <pose>0 4 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.12 8.12 2.2</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.12 8.12 2.2</size></box></geometry>
+          <material><ambient>0.86 0.86 0.84 1</ambient><diffuse>0.86 0.86 0.84 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_east">
+      <static>true</static>
+      <pose>14 4 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.12 8.12 2.2</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.12 8.12 2.2</size></box></geometry>
+          <material><ambient>0.86 0.86 0.84 1</ambient><diffuse>0.86 0.86 0.84 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_divider">
+      <static>true</static>
+      <pose>6 2.6 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.12 5.2 2.2</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.12 5.2 2.2</size></box></geometry>
+          <material><ambient>0.78 0.80 0.84 1</ambient><diffuse>0.78 0.80 0.84 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_corridor">
+      <static>true</static>
+      <pose>8.25 5.2 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>4.5 0.12 2.2</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>4.5 0.12 2.2</size></box></geometry>
+          <material><ambient>0.78 0.80 0.84 1</ambient><diffuse>0.78 0.80 0.84 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="body_beam">
+      <static>true</static>
+      <pose>3.4 1.2 0.40 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.12 0.90 0.12</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.12 0.90 0.12</size></box></geometry>
+          <material><ambient>0.75 0.25 0.20 1</ambient><diffuse>0.75 0.25 0.20 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="box_low">
+      <static>true</static>
+      <pose>10.5 1.8 0.225 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.70 0.70 0.45</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.70 0.70 0.45</size></box></geometry>
+          <material><ambient>1.0 0.45 0.0 1</ambient><diffuse>1.0 0.45 0.0 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="box_cabinet">
+      <static>true</static>
+      <pose>3.6 6.4 0.425 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.90 0.55 0.85</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.90 0.55 0.85</size></box></geometry>
+          <material><ambient>0.45 0.34 0.22 1</ambient><diffuse>0.45 0.34 0.22 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="pillar">
+      <static>true</static>
+      <pose>11 3 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><cylinder><radius>0.22</radius><length>2.0</length></cylinder></geometry></collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.22</radius><length>2.0</length></cylinder></geometry>
+          <material><ambient>0.35 0.40 0.45 1</ambient><diffuse>0.35 0.40 0.45 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="box_east">
+      <static>true</static>
+      <pose>12.2 6.6 0.50 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.60 0.60 1.00</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>0.60 0.60 1.00</size></box></geometry>
+          <material><ambient>0.55 0.32 0.28 1</ambient><diffuse>0.55 0.32 0.28 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="dog">
+      <!-- Keep this xy identical to map->odom in mapping_demo.launch.py. -->
+      <pose>1.2 1.2 0.05 0 0 0</pose>
+      <link name="base_link">
+        <inertial>
+          <pose>0 0 0.30 0 0 0</pose>
+          <mass>12.0</mass>
+          <inertia>
+            <ixx>0.35</ixx><iyy>0.48</iyy><izz>0.42</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="body">
+          <pose>0 0 0.38 0 0 0</pose>
+          <geometry><box><size>0.56 0.36 0.40</size></box></geometry>
+        </collision>
+        <visual name="body">
+          <pose>0 0 0.36 0 0 0</pose>
+          <geometry><box><size>0.60 0.40 0.42</size></box></geometry>
+          <material>
+            <ambient>0.12 0.42 0.40 1</ambient>
+            <diffuse>0.12 0.42 0.40 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <link name="left_wheel">
+        <pose>0 0.12 0.08 0 0 0</pose>
+        <inertial>
+          <mass>0.4</mass>
+          <inertia>
+            <ixx>0.001</ixx><iyy>0.001</iyy><izz>0.001</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="collision"><geometry><sphere><radius>0.08</radius></sphere></geometry></collision>
+        <visual name="visual">
+          <geometry><sphere><radius>0.08</radius></sphere></geometry>
+          <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="right_wheel">
+        <pose>0 -0.12 0.08 0 0 0</pose>
+        <inertial>
+          <mass>0.4</mass>
+          <inertia>
+            <ixx>0.001</ixx><iyy>0.001</iyy><izz>0.001</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="collision"><geometry><sphere><radius>0.08</radius></sphere></geometry></collision>
+        <visual name="visual">
+          <geometry><sphere><radius>0.08</radius></sphere></geometry>
+          <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="caster_front">
+        <pose>0.20 0 0.05 0 0 0</pose>
+        <inertial>
+          <mass>0.2</mass>
+          <inertia>
+            <ixx>0.0004</ixx><iyy>0.0004</iyy><izz>0.0004</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="collision"><geometry><sphere><radius>0.05</radius></sphere></geometry></collision>
+        <visual name="visual">
+          <geometry><sphere><radius>0.05</radius></sphere></geometry>
+          <material><ambient>0.2 0.2 0.2 1</ambient><diffuse>0.2 0.2 0.2 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="caster_rear">
+        <pose>-0.20 0 0.05 0 0 0</pose>
+        <inertial>
+          <mass>0.2</mass>
+          <inertia>
+            <ixx>0.0004</ixx><iyy>0.0004</iyy><izz>0.0004</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="collision"><geometry><sphere><radius>0.05</radius></sphere></geometry></collision>
+        <visual name="visual">
+          <geometry><sphere><radius>0.05</radius></sphere></geometry>
+          <material><ambient>0.2 0.2 0.2 1</ambient><diffuse>0.2 0.2 0.2 1</diffuse></material>
+        </visual>
+      </link>
+
+      <joint name="left_wheel_joint" type="revolute">
+        <parent>base_link</parent>
+        <child>left_wheel</child>
+        <axis><xyz>0 1 0</xyz></axis>
+      </joint>
+      <joint name="right_wheel_joint" type="revolute">
+        <parent>base_link</parent>
+        <child>right_wheel</child>
+        <axis><xyz>0 1 0</xyz></axis>
+      </joint>
+      <joint name="caster_front_joint" type="ball">
+        <parent>base_link</parent>
+        <child>caster_front</child>
+      </joint>
+      <joint name="caster_rear_joint" type="ball">
+        <parent>base_link</parent>
+        <child>caster_rear</child>
+      </joint>
+
+      <link name="lidar_link">
+        <pose>0.16 0 0.50 -0.03189828194992007 -0.4261356106387825 -3.1346908425794666</pose>
+        <inertial>
+          <mass>0.3</mass>
+          <inertia>
+            <ixx>0.0004</ixx><iyy>0.0004</iyy><izz>0.0004</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <visual name="housing">
+          <geometry><box><size>0.08 0.08 0.06</size></box></geometry>
+          <material><ambient>0.1 0.1 0.12 1</ambient><diffuse>0.1 0.1 0.12 1</diffuse></material>
+        </visual>
+        <sensor name="mid360" type="gpu_lidar">
+          <topic>lidar</topic>
+          <update_rate>10</update_rate>
+          <gz_frame_id>lidar_link</gz_frame_id>
+          <always_on>1</always_on>
+          <visualize>false</visualize>
+          <lidar>
+            <scan>
+              <horizontal>
+                <samples>180</samples>
+                <resolution>1</resolution>
+                <min_angle>-3.14159265</min_angle>
+                <max_angle>3.14159265</max_angle>
+              </horizontal>
+              <vertical>
+                <samples>16</samples>
+                <resolution>1</resolution>
+                <min_angle>-0.1221730476</min_angle>
+                <max_angle>0.9075712110</max_angle>
+              </vertical>
+            </scan>
+            <range>
+              <min>0.5</min>
+              <max>20.0</max>
+              <resolution>0.02</resolution>
+            </range>
+          </lidar>
+        </sensor>
+      </link>
+      <joint name="lidar_joint" type="fixed">
+        <parent>base_link</parent>
+        <child>lidar_link</child>
+      </joint>
+
+      <link name="imu_link">
+        <pose>0 0 0.25 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia>
+            <ixx>0.00001</ixx><iyy>0.00001</iyy><izz>0.00001</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <sensor name="imu" type="imu">
+          <topic>/imu/data</topic>
+          <update_rate>50</update_rate>
+          <gz_frame_id>imu_link</gz_frame_id>
+          <always_on>1</always_on>
+          <visualize>false</visualize>
+        </sensor>
+      </link>
+      <joint name="imu_joint" type="fixed">
+        <parent>base_link</parent>
+        <child>imu_link</child>
+      </joint>
+
+      <link name="camera_link">
+        <pose>0.30 0 0.32 0 0 0</pose>
+        <inertial>
+          <mass>0.1</mass>
+          <inertia>
+            <ixx>0.00005</ixx><iyy>0.00005</iyy><izz>0.00005</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <visual name="camera">
+          <geometry><box><size>0.04 0.08 0.04</size></box></geometry>
+          <material><ambient>0.2 0.2 0.25 1</ambient><diffuse>0.2 0.2 0.25 1</diffuse></material>
+        </visual>
+        <sensor name="rgbd" type="rgbd_camera">
+          <topic>/camera/rgbd</topic>
+          <update_rate>10</update_rate>
+          <optical_frame_id>camera_optical_frame</optical_frame_id>
+          <always_on>1</always_on>
+          <visualize>false</visualize>
+          <camera>
+            <horizontal_fov>1.2</horizontal_fov>
+            <image><width>640</width><height>480</height></image>
+            <clip><near>0.1</near><far>8</far></clip>
+          </camera>
+        </sensor>
+      </link>
+      <joint name="camera_joint" type="fixed">
+        <parent>base_link</parent>
+        <child>camera_link</child>
+      </joint>
+
+      <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+        <left_joint>left_wheel_joint</left_joint>
+        <right_joint>right_wheel_joint</right_joint>
+        <wheel_separation>0.24</wheel_separation>
+        <wheel_radius>0.08</wheel_radius>
+        <odom_topic>/dog/odometry</odom_topic>
+        <tf_topic>/dog/tf</tf_topic>
+        <child_frame_id>base_link</child_frame_id>
+        <odom_publish_frequency>50</odom_publish_frequency>
+        <max_linear_velocity>0.8</max_linear_velocity>
+        <min_linear_velocity>-0.4</min_linear_velocity>
+        <max_angular_velocity>1.2</max_angular_velocity>
+        <min_angular_velocity>-1.2</min_angular_velocity>
+        <max_linear_acceleration>1.5</max_linear_acceleration>
+        <min_linear_acceleration>-1.5</min_linear_acceleration>
+        <max_angular_acceleration>2.0</max_angular_acceleration>
+        <min_angular_acceleration>-2.0</min_angular_acceleration>
+      </plugin>
+    </model>
+  </world>
+</sdf>

@@ -1,0 +1,33 @@
+dog_vision:
+  ros__parameters:
+    use_sim_time: true
+    color_topic: "/camera/color/image_raw"
+    depth_topic: "/camera/depth/image_raw"
+    info_topic: "/camera/color/camera_info"
+    optical_frame: "camera_optical_frame"
+    global_frame: "map"
+
+    # Detector settings
+    model_type: "yolo"              # 'yolo' (ONNX model) or 'hsv'
+    model_path: ""                  # If empty, automatically locates models/orange_box_yolov8n.onnx
+    target_class: "orange_box"
+    min_confidence: 0.60
+
+    # Color confirmation bounds (HSV for orange verification)
+    hsv_h_min: 5
+    hsv_h_max: 25
+    hsv_s_min: 100
+    hsv_s_max: 255
+    hsv_v_min: 80
+    hsv_v_max: 255
+
+    # Depth & 3D localization
+    box_half_depth: 0.35            # Box width 0.70m -> 0.35m from front face to center
+    depth_roi_ratio: 0.5            # Center 50% ROI of bounding box
+    min_valid_depth: 0.20
+    max_valid_depth: 6.50
+
+    # Multi-frame tracker & approach
+    confirmation_frames: 3          # Require 3 consecutive confirmations
+    tracking_window_sec: 2.0        # Within 2.0 seconds
+    approach_distance: 0.70         # Standoff from box outer surface

@@ -532,13 +532,15 @@ def main():
     node = ExplorationManager()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
-        node.cmd_pub.publish(Twist())
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
     finally:
-        node.cmd_pub.publish(Twist())
+        try:
+            node.cmd_pub.publish(Twist())
+        except Exception:
+            pass
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

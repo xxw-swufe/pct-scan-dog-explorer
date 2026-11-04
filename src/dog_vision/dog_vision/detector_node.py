@@ -20,13 +20,14 @@ from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPo
 from tf2_ros import Buffer, TransformListener
 
 from geometry_msgs.msg import PoseStamped
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo, Image, PointCloud2
 from std_msgs.msg import Bool, String
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 from nav_msgs.msg import OccupancyGrid
 
 from dog_vision.depth_localizer import DepthLocalizer
 from dog_vision.inference_backend import create_inference_backend
+from dog_vision.lidar_camera_localizer import LidarCameraLocalizer, extract_xyz_from_pointcloud2
 from dog_vision.target_filter import DetectionBox, TargetFilter
 from dog_vision.target_tracker import TargetTracker
 
@@ -208,6 +209,15 @@ class DogVisionNode(Node):
         self.declare_parameter('tracking_window_sec', 2.5)
         self.declare_parameter('approach_distance', 0.70)
 
+        # Depth source: 'rgbd' or 'lidar'
+        self.declare_parameter('depth_source', 'rgbd')
+        self.declare_parameter('lidar_topic', '/livox/lidar')
+        self.declare_parameter('lidar_delta_x', 0.26)
+        self.declare_parameter('lidar_delta_y', 0.00)
+        self.declare_parameter('lidar_delta_z', -0.12)
+        self.declare_parameter('camera_pitch_deg', 0.0)
+        self.declare_parameter('lidar_min_points', 5)
+
         # Read params
         self.model_type = self.get_parameter('model_type').value
         model_path = self.get_parameter('model_path').value
@@ -229,14 +239,31 @@ class DogVisionNode(Node):
         track_win = self.get_parameter('tracking_window_sec').value
         approach_dist = self.get_parameter('approach_distance').value
 
+        self.depth_source = self.get_parameter('depth_source').value
+        lidar_top = self.get_parameter('lidar_topic').value
+        delta_x = self.get_parameter('lidar_delta_x').value
+        delta_y = self.get_parameter('lidar_delta_y').value
+        delta_z = self.get_parameter('lidar_delta_z').value
+        pitch_deg = self.get_parameter('camera_pitch_deg').value
+        min_pts = self.get_parameter('lidar_min_points').value
+
         # Resolve model path
         if not model_path:
-            # Check share or default model path
+            try:
+                from ament_index_python.packages import get_package_share_directory
+                share_dir = get_package_share_directory('dog_vision')
+                cand = os.path.join(share_dir, 'models', 'orange_box_yolov8n.onnx')
+                if os.path.exists(cand):
+                    model_path = cand
+            except Exception:
+                pass
+
+        if not model_path:
             default_pkg_model = Path(__file__).resolve().parents[1] / 'models' / 'orange_box_yolov8n.onnx'
             if default_pkg_model.exists():
                 model_path = str(default_pkg_model)
             else:
-                model_path = '/home/w/dog_explorer_ws/src/dog_vision/models/orange_box_yolov8n.onnx'
+                model_path = '/ws/install/dog_vision/share/dog_vision/models/orange_box_yolov8n.onnx'
 
         # Initialize detector engines
         self.yolo_detector = YoloOnnxDetector(model_path, min_conf=min_conf, backend_type=backend_type)
@@ -258,6 +285,14 @@ class DogVisionNode(Node):
             depth_roi_ratio=roi_ratio,
             min_valid_depth=min_d,
             max_valid_depth=max_d,
+        )
+
+        self.lidar_localizer = LidarCameraLocalizer(
+            fx=790.0, fy=790.0, cx=960.0, cy=540.0,
+            delta_x=delta_x, delta_y=delta_y, delta_z=delta_z,
+            pitch_deg=pitch_deg, box_half_depth=box_hd,
+            roi_ratio=roi_ratio, min_valid_depth=min_d,
+            max_valid_depth=max_d, min_points=min_pts,
         )
 
         self.tracker = TargetTracker(
@@ -282,6 +317,7 @@ class DogVisionNode(Node):
         self.latest_depth_img: Optional[np.ndarray] = None
         self.latest_camera_info: Optional[CameraInfo] = None
         self.latest_grid: Optional[OccupancyGrid] = None
+        self.latest_lidar_points: Optional[np.ndarray] = None
 
         color_top = self.get_parameter('color_topic').value
         depth_top = self.get_parameter('depth_topic').value
@@ -289,7 +325,12 @@ class DogVisionNode(Node):
         map_top = self.get_parameter('map_topic').value
 
         self.create_subscription(Image, color_top, self.on_color_image, 10)
-        self.create_subscription(Image, depth_top, self.on_depth_image, 10)
+        if self.depth_source == 'lidar':
+            self.create_subscription(PointCloud2, lidar_top, self.on_lidar_cloud, 10)
+            self.get_logger().info(f"Depth source: LiDAR ({lidar_top})")
+        else:
+            self.create_subscription(Image, depth_top, self.on_depth_image, 10)
+            self.get_logger().info(f"Depth source: RGB-D ({depth_top})")
         self.create_subscription(CameraInfo, info_top, self.on_camera_info, 10)
 
         grid_qos = QoSProfile(
@@ -311,8 +352,16 @@ class DogVisionNode(Node):
         except Exception as e:
             self.get_logger().warn(f"Failed to decode depth image: {e}")
 
+    def on_lidar_cloud(self, msg: PointCloud2):
+        try:
+            self.latest_lidar_points = extract_xyz_from_pointcloud2(msg)
+        except Exception as e:
+            self.get_logger().warn(f"Failed to parse lidar pointcloud: {e}")
+
     def on_camera_info(self, msg: CameraInfo):
         self.latest_camera_info = msg
+        if hasattr(self, 'lidar_localizer'):
+            self.lidar_localizer.update_camera_info(msg)
 
     def on_map(self, msg: OccupancyGrid):
         self.latest_grid = msg
@@ -363,12 +412,26 @@ class DogVisionNode(Node):
         target_pose_map = None
         dx, dy, err = (0.0, 0.0, 0.0)
 
-        if valid_boxes and self.latest_depth_img is not None and self.latest_camera_info is not None:
-            # Pick primary target box (largest or highest confidence)
+        if valid_boxes:
             best_box = max(valid_boxes, key=lambda b: b.width * b.height)
-            pose_map, surf_depth, valid_cnt = self.localizer.localize_in_map(
-                best_box, self.latest_depth_img, self.latest_camera_info, self.tf_buffer
-            )
+            pose_map = None
+            surf_depth = 0.0
+            valid_cnt = 0
+
+            if self.depth_source == 'lidar' and self.latest_lidar_points is not None:
+                pose_map, cluster_pts, surf_depth, valid_cnt = self.lidar_localizer.localize_box(
+                    best_box,
+                    self.latest_lidar_points,
+                    tf_buffer=self.tf_buffer,
+                    target_frame=self.get_parameter('global_frame').value,
+                    img_w=bgr.shape[1],
+                    img_h=bgr.shape[0],
+                )
+            elif self.depth_source == 'rgbd' and self.latest_depth_img is not None and self.latest_camera_info is not None:
+                pose_map, surf_depth, valid_cnt = self.localizer.localize_in_map(
+                    best_box, self.latest_depth_img, self.latest_camera_info, self.tf_buffer,
+                    target_frame=self.get_parameter('global_frame').value
+                )
 
             if pose_map is not None:
                 target_pose_map = pose_map

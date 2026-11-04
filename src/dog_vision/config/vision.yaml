@@ -22,10 +22,17 @@ dog_vision:
     hsv_v_max: 255
 
     # Depth & 3D localization
-    box_half_depth: 0.35            # Box width 0.70m -> 0.35m from front face to center
-    depth_roi_ratio: 0.5            # Center 50% ROI of bounding box
-    min_valid_depth: 0.20
-    max_valid_depth: 6.50
+    depth_source: "rgbd"            # 'rgbd' (from depth image) or 'lidar' (from Livox MID-360 pointcloud)
+    lidar_topic: "/livox/lidar"
+    lidar_delta_x: 0.26             # Camera optical origin in LiDAR frame: X=+0.26m
+    lidar_delta_y: 0.00             # Camera optical origin in LiDAR frame: Y=0.00m
+    lidar_delta_z: -0.12            # Camera optical origin in LiDAR frame: Z=-0.12m
+    camera_pitch_deg: 0.0           # Camera optical axis pitch angle (deg)
+    lidar_min_points: 5             # Minimum inlier LiDAR points on box
+    box_half_depth: 0.225           # Half depth of target box (m)
+    depth_roi_ratio: 0.70           # Center ROI ratio of 2D bounding box
+    min_valid_depth: 0.30           # Minimum valid distance (m)
+    max_valid_depth: 15.00          # Maximum valid distance (m)
 
     # Multi-frame tracker & approach
     confirmation_frames: 3          # Require 3 consecutive confirmations

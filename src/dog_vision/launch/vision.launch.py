@@ -23,6 +23,9 @@ def generate_launch_description():
         DeclareLaunchArgument('use_rtsp_camera', default_value='false',
                               description='Enable real RTSP camera stream on physical robot dog'),
         DeclareLaunchArgument('rtsp_url', default_value='rtsp://192.168.168.168:8554/test'),
+        DeclareLaunchArgument('enable_web_monitor', default_value='true',
+                              description='Enable live web monitor on port 8080'),
+        DeclareLaunchArgument('web_port', default_value='8080'),
 
         Node(
             package='dog_vision',
@@ -54,5 +57,20 @@ def generate_launch_description():
                     'lidar_topic': LaunchConfiguration('lidar_topic'),
                 }
             ],
+        ),
+
+        Node(
+            package='dog_vision',
+            executable='vision_web_monitor',
+            name='vision_web_monitor',
+            output='screen',
+            parameters=[{
+                'port': LaunchConfiguration('web_port'),
+                'image_topic': '/dog_vision/debug_image',
+                'detections_topic': '/dog_vision/detections',
+                'target_pose_topic': '/dog_vision/target_pose',
+                'confirmed_topic': '/dog_vision/target_confirmed',
+            }],
+            condition=IfCondition(LaunchConfiguration('enable_web_monitor')),
         ),
     ])

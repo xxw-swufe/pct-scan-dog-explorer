@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'detector_node = dog_vision.detector_node:main',
             'rtsp_camera_node = dog_vision.rtsp_camera_node:main',
+            'vision_web_monitor = dog_vision.vision_web_monitor:main',
         ],
     },
 )

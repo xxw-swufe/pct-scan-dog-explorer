@@ -173,6 +173,73 @@ class HsvColorDetector:
         return detections
 
 
+class TrafficConeDetector:
+    """Specialized detector for traffic cones with fluorescent orange and white reflective stripes."""
+
+    def __init__(
+        self,
+        min_area: int = 350,
+        min_aspect_ratio: float = 1.1,
+        max_aspect_ratio: float = 3.8,
+    ):
+        self.min_area = min_area
+        self.min_ar = min_aspect_ratio
+        self.max_ar = max_aspect_ratio
+
+    def detect(self, bgr_img: np.ndarray) -> List[DetectionBox]:
+        hsv = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2HSV)
+        # Dual-range orange/red mask
+        m1 = cv2.inRange(hsv, np.array([0, 100, 70], dtype=np.uint8), np.array([18, 255, 255], dtype=np.uint8))
+        m2 = cv2.inRange(hsv, np.array([170, 100, 70], dtype=np.uint8), np.array([180, 255, 255], dtype=np.uint8))
+        orange_mask = cv2.bitwise_or(m1, m2)
+
+        # Morphological vertical bridging across white reflective stripes
+        kernel_v = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 35))
+        bridged_mask = cv2.morphologyEx(orange_mask, cv2.MORPH_CLOSE, kernel_v)
+
+        contours, _ = cv2.findContours(bridged_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        detections = []
+        h, w = bgr_img.shape[:2]
+
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area < self.min_area:
+                continue
+
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            if bw > w * 0.90 or bh > h * 0.90:
+                continue
+
+            aspect_ratio = bh / float(bw) if bw > 0 else 0.0
+            if not (self.min_ar <= aspect_ratio <= self.max_ar):
+                continue
+
+            # Verify pattern in crop
+            crop_hsv = hsv[y:y+bh, x:x+bw]
+            c_m1 = cv2.inRange(crop_hsv, np.array([0, 100, 70]), np.array([18, 255, 255]))
+            c_m2 = cv2.inRange(crop_hsv, np.array([170, 100, 70]), np.array([180, 255, 255]))
+            c_orange = cv2.bitwise_or(c_m1, c_m2)
+            c_white = (crop_hsv[:, :, 1] < 80) & (crop_hsv[:, :, 2] > 140)
+
+            total_pts = float(bw * bh)
+            if total_pts == 0:
+                continue
+
+            o_ratio = cv2.countNonZero(c_orange) / total_pts
+            w_ratio = np.sum(c_white) / total_pts
+
+            if o_ratio < 0.15 or (o_ratio + w_ratio) < 0.35:
+                continue
+
+            conf = min(0.98, max(0.70, 0.60 + (o_ratio + w_ratio) * 0.40))
+            detections.append(DetectionBox(
+                xmin=x, ymin=y, xmax=x + bw, ymax=y + bh,
+                confidence=conf, class_name="traffic_cone", orange_ratio=o_ratio
+            ))
+
+        return detections
+
+
 class DogVisionNode(Node):
     def __init__(self):
         super().__init__('dog_vision')
@@ -272,6 +339,7 @@ class DogVisionNode(Node):
             hsv_s_min=s_min, hsv_s_max=s_max,
             hsv_v_min=v_min, hsv_v_max=v_max,
         )
+        self.cone_detector = TrafficConeDetector()
 
         self.target_filter = TargetFilter(
             min_confidence=min_conf,
@@ -376,7 +444,12 @@ class DogVisionNode(Node):
         # 1. Detection
         detections: List[DetectionBox] = []
         engine_used = "HSV"
-        if self.model_type == 'yolo' and self.yolo_detector.is_ready():
+        target_cls = self.get_parameter('target_class').value
+
+        if target_cls == 'traffic_cone':
+            detections = self.cone_detector.detect(bgr)
+            engine_used = "ConePattern"
+        elif self.model_type == 'yolo' and self.yolo_detector.is_ready():
             detections = self.yolo_detector.detect(bgr)
             engine_used = "YOLO"
         else:

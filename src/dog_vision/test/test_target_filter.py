@@ -33,3 +33,25 @@ def test_target_filter_color_discrimination():
     # Distractor: grey box / wall
     img_grey = np.full((100, 100, 3), 128, dtype=np.uint8)
     assert tf.validate(box, img_grey) is None
+
+
+def test_target_filter_traffic_cone():
+    tf = TargetFilter(min_confidence=0.60)
+    # Synthesize traffic cone pattern: 100 high x 40 wide (aspect ratio 2.5)
+    # 50% orange (BGR: 0, 100, 240), 50% white stripe (BGR: 240, 240, 240)
+    img_cone = np.zeros((100, 40, 3), dtype=np.uint8)
+    img_cone[0:30, :] = [0, 100, 240]    # orange top
+    img_cone[30:60, :] = [240, 240, 240] # white stripe
+    img_cone[60:100, :] = [0, 100, 240]  # orange bottom
+
+    box = DetectionBox(0, 0, 40, 100, 0.88, "traffic_cone")
+    val = tf.validate(box, img_cone)
+    assert val is not None
+    assert val.class_name == "traffic_cone"
+    assert val.orange_ratio > 0.40
+
+    # Distractor: square green box
+    img_square_green = np.zeros((100, 100, 3), dtype=np.uint8)
+    img_square_green[:] = [0, 255, 0]
+    box_bad = DetectionBox(0, 0, 100, 100, 0.88, "traffic_cone")
+    assert tf.validate(box_bad, img_square_green) is None

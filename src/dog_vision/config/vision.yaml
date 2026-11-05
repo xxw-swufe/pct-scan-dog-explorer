@@ -8,9 +8,9 @@ dog_vision:
     global_frame: "map"
 
     # Detector settings
-    model_type: "yolo"              # 'yolo' (ONNX model) or 'hsv'
+    model_type: "hsv"               # 'yolo' (ONNX model) or 'hsv'
     model_path: ""                  # If empty, automatically locates models/orange_box_yolov8n.onnx
-    target_class: "orange_box"
+    target_class: "traffic_cone"    # 'traffic_cone' or 'orange_box'
     min_confidence: 0.60
 
     # Color confirmation bounds (HSV for orange verification)

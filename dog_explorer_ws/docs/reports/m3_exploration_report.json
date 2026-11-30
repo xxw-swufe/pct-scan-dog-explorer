@@ -1,0 +1,35 @@
+{
+  "status": "FINISHED",
+  "elapsed_sec": 237.6,
+  "initial_free_cells": 13434,
+  "final_free_cells": 28876,
+  "final_unknown_cells": 0,
+  "final_occupied_cells": 16365,
+  "visited_goals": [
+    [
+      1.6772161066753835,
+      1.3149370679327992
+    ],
+    [
+      1.8446620457340304,
+      1.1725659902311054
+    ],
+    [
+      9.571719154799819,
+      3.100336298195827
+    ]
+  ],
+  "visited_goals_count": 3,
+  "failed_goals": [
+    [
+      4.306175551119422,
+      6.894367141103112
+    ],
+    [
+      12.684358015203442,
+      7.0919575247017095
+    ]
+  ],
+  "failed_goals_count": 2,
+  "trajectory_points": 320
+}

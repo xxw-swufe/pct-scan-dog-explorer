@@ -1,0 +1,25 @@
+# Configuration for Mode: REPLAY (Offline Rosbag / Recorded Sensor Data)
+mode: "replay"
+use_sim_time: true
+
+# Sensor Topics (Expected from Rosbag playback)
+lidar_topic: "/lidar/points"
+odom_topic: "/odom"
+cmd_vel_topic: "/cmd_vel_monitored"  # Route internal planning commands, never to hardware
+camera_color_topic: "/camera/color/image_raw"
+camera_depth_topic: "/camera/depth/image_raw"
+camera_info_topic: "/camera/color/camera_info"
+
+# Frames & Transforms
+global_frame: "map"
+odom_frame: "odom"
+base_frame: "base_link"
+lidar_frame: "lidar_link"
+camera_optical_frame: "camera_optical_frame"
+
+# Static TF Management: Rely on recorded transforms from bag
+publish_static_map_odom_tf: false
+
+# Hardware Safety Interlocks: Replay mode strictly suppresses all hardware actuation
+enable_hardware_output: false
+hardware_cmd_vel_topic: ""

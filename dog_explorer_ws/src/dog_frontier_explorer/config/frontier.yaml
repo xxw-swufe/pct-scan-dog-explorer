@@ -1,0 +1,24 @@
+frontier_explorer:
+  ros__parameters:
+    use_sim_time: true
+    map_topic: "/traversability_map"
+    cmd_vel_topic: "/cmd_vel"
+    base_frame: "base_link"
+    global_frame: "map"
+
+    # Frontier detection
+    min_cluster_size: 5            # Minimum number of connected frontier cells
+    cluster_tolerance: 0.30        # Distance to merge into same cluster (m)
+
+    # Goal selection
+    observation_distance: 0.45     # Standoff distance from frontier centroid (m)
+    min_obstacle_distance: 0.35    # Safety margin from any obstacle (100) (m)
+    weight_info_gain: 1.0          # Weight for frontier cluster size
+    weight_distance: 1.2           # Weight for path distance
+    failure_penalty: 100.0         # Penalty for previously failed goals
+
+    # Exploration lifecycle
+    nav_timeout_sec: 90.0          # Max navigation duration per goal (s)
+    max_nav_failures: 4            # Maximum consecutive failures before stopping
+    init_spin_speed: 0.35          # In-place spin speed for initial 360-deg sweep (rad/s)
+    init_spin_duration: 18.0       # Duration of initial in-place spin (s)

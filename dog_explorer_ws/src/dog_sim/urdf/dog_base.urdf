@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<!--
+  Fixed frames only. Gazebo DiffDrive owns odom -> base_link.
+  Lidar pose is the factory base_link_to_lidar_transform:
+  translation 0.16, 0, 0.50 and the inverted rotation.
+-->
+<robot name="dog">
+  <link name="base_link"/>
+
+  <link name="lidar_link"/>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="0.16 0 0.50"
+            rpy="-0.03189828194992007 -0.4261356106387825 -3.1346908425794666"/>
+  </joint>
+
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0.25" rpy="0 0 0"/>
+  </joint>
+
+  <link name="camera_link"/>
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <origin xyz="0.30 0 0.32" rpy="0 0 0"/>
+  </joint>
+
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_optical_frame"/>
+    <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679"/>
+  </joint>
+</robot>

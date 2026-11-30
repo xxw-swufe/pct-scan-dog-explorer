@@ -77,10 +77,21 @@ class LidarCameraLocalizer:
             empty_b = np.array([], dtype=bool)
             return empty, empty, empty, empty_b
 
-        # 1. Translate relative to camera optical origin in LiDAR frame
-        dx = points_lidar[:, 0] - self.delta_x
-        dy = points_lidar[:, 1] - self.delta_y
-        dz = points_lidar[:, 2] - self.delta_z
+        # 1. Transform from 180-deg inverted + 21.63-deg pitched LiDAR frame to leveled Robot Body frame
+        x_raw = -points_lidar[:, 0]
+        y_raw = -points_lidar[:, 1]
+        z_raw = points_lidar[:, 2]
+
+        lidar_pitch = 0.3776  # 21.63 deg downward mount pitch from /livox/imu
+        cos_lp = math.cos(lidar_pitch)
+        sin_lp = math.sin(lidar_pitch)
+        x_body = x_raw * cos_lp + z_raw * sin_lp
+        y_body = y_raw
+        z_body = -x_raw * sin_lp + z_raw * cos_lp
+
+        dx = x_body - self.delta_x
+        dy = y_body - self.delta_y
+        dz = z_body - self.delta_z
 
         # 2. Apply camera pitch rotation if non-zero
         if abs(self.pitch_deg) > 1e-4:
@@ -155,12 +166,16 @@ class LidarCameraLocalizer:
         y_min = box.ymin + margin_y
         y_max = box.ymax - margin_y
 
+        # Monocular pinhole depth reference for 0.45m traffic cone to reject background wall points!
+        mono_z = (self.fy * 0.45) / max(12.0, float(bh))
+
         box_mask = (
             in_img
             & (u >= x_min)
             & (u <= x_max)
             & (v >= y_min)
             & (v <= y_max)
+            & (z_opt <= max(1.2, mono_z * 1.45 + 0.35))
         )
 
         box_indices = np.where(box_mask)[0]
@@ -168,59 +183,38 @@ class LidarCameraLocalizer:
             return None, None, 0.0, len(box_indices)
 
         box_z = z_opt[box_indices]
-        z_median = float(np.median(box_z))
+        # Use 25th percentile instead of median so foreground cone surface wins over background clutter
+        z_fg = float(np.percentile(box_z, 25))
 
-        # Robust clustering: keep points within box depth envelope (±0.35m around median)
-        inlier_mask = np.abs(box_z - z_median) <= max(0.20, self.box_half_depth * 1.5)
+        # Robust clustering: keep points within foreground cone envelope (±0.25m around z_fg)
+        inlier_mask = np.abs(box_z - z_fg) <= 0.25
         inlier_indices = box_indices[inlier_mask]
 
         if len(inlier_indices) < self.min_points:
             return None, None, 0.0, len(inlier_indices)
 
+        z_median = float(np.median(z_opt[inlier_indices]))
+
         box_points = points_lidar[inlier_indices]
         surf_pos_lidar = np.median(box_points, axis=0)
 
-        # Offset surface towards geometric center of box along line-of-sight ray
-        norm = math.sqrt(
-            surf_pos_lidar[0] ** 2 + surf_pos_lidar[1] ** 2 + surf_pos_lidar[2] ** 2
-        )
-        if norm > 1e-4:
-            scale = (norm + self.box_half_depth) / norm
-            center_pos_lidar = surf_pos_lidar * scale
-        else:
-            center_pos_lidar = surf_pos_lidar.copy()
-            center_pos_lidar[0] += self.box_half_depth
+        # Convert from 180-deg inverted + 21.63-deg pitched LiDAR frame to leveled Robot Body frame
+        rx = float(-surf_pos_lidar[0])
+        ry = float(-surf_pos_lidar[1])
+        rz = float(surf_pos_lidar[2])
+        lidar_pitch = 0.3776
+        body_x = rx * math.cos(lidar_pitch) + rz * math.sin(lidar_pitch)
+        body_y = ry
+        body_z = -rx * math.sin(lidar_pitch) + rz * math.cos(lidar_pitch)
 
-        # Create PointStamped in LiDAR frame
-        pt_lidar = PointStamped()
-        pt_lidar.header.frame_id = self.lidar_frame
-        pt_lidar.point.x = float(center_pos_lidar[0])
-        pt_lidar.point.y = float(center_pos_lidar[1])
-        pt_lidar.point.z = float(center_pos_lidar[2])
-
-        # Transform to target_frame (e.g. map or camera_init) if TF buffer provided
+        # Output in Camera Optical convention (+Z forward, +X right, +Y down) for unified downstream control
         pose_out = PoseStamped()
-        if tf_buffer is not None:
-            try:
-                pt_target = tf_buffer.transform(
-                    pt_lidar, target_frame, timeout=rclpy.duration.Duration(seconds=0.1)
-                )
-                pose_out.header = pt_target.header
-                pose_out.pose.position = pt_target.point
-            except Exception:
-                # Fallback to LiDAR frame if transform lookup fails
-                pose_out.header.frame_id = self.lidar_frame
-                pose_out.pose.position.x = float(center_pos_lidar[0])
-                pose_out.pose.position.y = float(center_pos_lidar[1])
-                pose_out.pose.position.z = float(center_pos_lidar[2])
-        else:
-            pose_out.header.frame_id = self.lidar_frame
-            pose_out.pose.position.x = float(center_pos_lidar[0])
-            pose_out.pose.position.y = float(center_pos_lidar[1])
-            pose_out.pose.position.z = float(center_pos_lidar[2])
+        pose_out.header.frame_id = self.lidar_frame
+        pose_out.pose.position.x = -body_y  # +X optical = right (-Y_body)
+        pose_out.pose.position.y = -body_z  # +Y optical = down (-Z_body)
+        pose_out.pose.position.z = body_x   # +Z optical = forward (+X_body)
 
-        # Orient box towards origin (yaw)
-        yaw = math.atan2(surf_pos_lidar[1], surf_pos_lidar[0])
+        yaw = math.atan2(body_y, body_x)
         pose_out.pose.orientation.z = math.sin(yaw / 2.0)
         pose_out.pose.orientation.w = math.cos(yaw / 2.0)
 
@@ -228,7 +222,33 @@ class LidarCameraLocalizer:
 
 
 def extract_xyz_from_pointcloud2(msg: PointCloud2) -> np.ndarray:
-    """Extract Nx3 float32 numpy array (x, y, z) from sensor_msgs/PointCloud2."""
+    """Extract Nx3 float32 numpy array (x, y, z) from sensor_msgs/PointCloud2.
+
+    Uses NumPy vectorized structured buffer view for ultra-fast (sub-millisecond) unpacking.
+    """
+    if not msg.data:
+        return np.empty((0, 3), dtype=np.float32)
+
+    try:
+        offsets = {f.name: f.offset for f in msg.fields if f.name in ('x', 'y', 'z')}
+        if 'x' in offsets and 'y' in offsets and 'z' in offsets:
+            ox, oy, oz = offsets['x'], offsets['y'], offsets['z']
+            if ox == 0 and oy == 4 and oz == 8:
+                dtype = np.dtype([
+                    ('x', np.float32), ('y', np.float32), ('z', np.float32),
+                    ('_rest', np.void(msg.point_step - 12))
+                ]) if msg.point_step > 12 else np.dtype([
+                    ('x', np.float32), ('y', np.float32), ('z', np.float32)
+                ])
+                arr = np.frombuffer(msg.data, dtype=dtype)
+                pts = np.stack([arr['x'], arr['y'], arr['z']], axis=1)
+                if not msg.is_dense:
+                    pts = pts[np.isfinite(pts).all(axis=1)]
+                return pts
+    except Exception:
+        pass
+
+    # Safe fallback
     points = []
     for p in pc2.read_points(msg, field_names=('x', 'y', 'z'), skip_nans=True):
         points.append([p[0], p[1], p[2]])

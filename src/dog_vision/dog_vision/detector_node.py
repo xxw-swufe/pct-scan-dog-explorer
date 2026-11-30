@@ -16,7 +16,7 @@ from cv_bridge import CvBridge
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy, ReliabilityPolicy
 from tf2_ros import Buffer, TransformListener
 
 from geometry_msgs.msg import PoseStamped
@@ -32,17 +32,26 @@ from dog_vision.target_filter import DetectionBox, TargetFilter
 from dog_vision.target_tracker import TargetTracker
 
 
+_cv_bridge = CvBridge()
+
+
 def numpy_to_imgmsg(img: np.ndarray, encoding: str = 'bgr8', header=None) -> Image:
-    msg = Image()
-    if header is not None:
-        msg.header = header
-    msg.height, msg.width = img.shape[:2]
-    msg.encoding = encoding
-    msg.is_bigendian = 0
-    channels = img.shape[2] if len(img.shape) > 2 else 1
-    msg.step = img.shape[1] * channels
-    msg.data = img.tobytes()
-    return msg
+    try:
+        msg = _cv_bridge.cv2_to_imgmsg(img, encoding=encoding)
+        if header is not None:
+            msg.header = header
+        return msg
+    except Exception:
+        msg = Image()
+        if header is not None:
+            msg.header = header
+        msg.height, msg.width = img.shape[:2]
+        msg.encoding = encoding
+        msg.is_bigendian = (img.dtype.byteorder == '>')
+        msg.data.frombytes(img.tobytes())
+        channels = img.shape[2] if len(img.shape) > 2 else 1
+        msg.step = len(msg.data) // msg.height
+        return msg
 
 
 class YoloOnnxDetector:
@@ -187,31 +196,60 @@ class TrafficConeDetector:
         self.max_ar = max_aspect_ratio
 
     def detect(self, bgr_img: np.ndarray) -> List[DetectionBox]:
-        hsv = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2HSV)
+        orig_h, orig_w = bgr_img.shape[:2]
+        scale = 1.0
+        if orig_w > 960:
+            scale = 960.0 / orig_w
+            proc_w = 960
+            proc_h = int(orig_h * scale)
+            proc_img = cv2.resize(bgr_img, (proc_w, proc_h), interpolation=cv2.INTER_LINEAR)
+        else:
+            proc_img = bgr_img
+
+        hsv = cv2.cvtColor(proc_img, cv2.COLOR_BGR2HSV)
         # Dual-range orange/red mask
         m1 = cv2.inRange(hsv, np.array([0, 100, 70], dtype=np.uint8), np.array([18, 255, 255], dtype=np.uint8))
         m2 = cv2.inRange(hsv, np.array([170, 100, 70], dtype=np.uint8), np.array([180, 255, 255], dtype=np.uint8))
         orange_mask = cv2.bitwise_or(m1, m2)
 
-        # Morphological vertical bridging across white reflective stripes
-        kernel_v = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 35))
+        # Morphological vertical bridging across white reflective stripes (scaled kernel)
+        kw = max(3, int(round(7 * scale)))
+        kh = max(25, int(round(50 * scale)))
+        kernel_v = cv2.getStructuringElement(cv2.MORPH_RECT, (kw, kh))
         bridged_mask = cv2.morphologyEx(orange_mask, cv2.MORPH_CLOSE, kernel_v)
 
         contours, _ = cv2.findContours(bridged_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         detections = []
-        h, w = bgr_img.shape[:2]
+        h, w = proc_img.shape[:2]
+        effective_min_area = self.min_area * (scale * scale)
 
         for cnt in contours:
             area = cv2.contourArea(cnt)
-            if area < self.min_area:
+            if area < effective_min_area:
                 continue
 
             x, y, bw, bh = cv2.boundingRect(cnt)
             if bw > w * 0.90 or bh > h * 0.90:
                 continue
 
+            # Ground-plane constraint: Cones sit on the ground, so bottom must be in the lower/mid FOV
+            if (y + bh) < h * 0.38:
+                continue
+
             aspect_ratio = bh / float(bw) if bw > 0 else 0.0
             if not (self.min_ar <= aspect_ratio <= self.max_ar):
+                continue
+
+            # Cone geometry constraint: Ensure top is narrower than bottom base.
+            # Real traffic cones have white reflective stripes and black rubber bases,
+            # so bottom half orange pixels can be slightly lower than top half, but
+            # must not be inverted or completely absent.
+            mid_y = y + bh // 2
+            top_half = bridged_mask[y:mid_y, x:x+bw]
+            bot_half = bridged_mask[mid_y:y+bh, x:x+bw]
+            top_pts = cv2.countNonZero(top_half)
+            bot_pts = cv2.countNonZero(bot_half)
+            if top_pts == 0 or bot_pts < top_pts * 0.30:
                 continue
 
             # Verify pattern in crop
@@ -232,8 +270,17 @@ class TrafficConeDetector:
                 continue
 
             conf = min(0.98, max(0.70, 0.60 + (o_ratio + w_ratio) * 0.40))
+            # Map coordinates back to original image space
+            orig_xmin = int(round(x / scale))
+            orig_ymin = int(round(y / scale))
+            orig_xmax = int(round((x + bw) / scale))
+            orig_ymax = int(round((y + bh) / scale))
+
             detections.append(DetectionBox(
-                xmin=x, ymin=y, xmax=x + bw, ymax=y + bh,
+                xmin=max(0, min(orig_xmin, orig_w - 1)),
+                ymin=max(0, min(orig_ymin, orig_h - 1)),
+                xmax=max(orig_xmin + 1, min(orig_xmax, orig_w)),
+                ymax=max(orig_ymin + 1, min(orig_ymax, orig_h)),
                 confidence=conf, class_name="traffic_cone", orange_ratio=o_ratio
             ))
 
@@ -374,12 +421,18 @@ class DogVisionNode(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
+        image_qos = QoSProfile(
+            reliability=QoSReliabilityPolicy.BEST_EFFORT,
+            history=QoSHistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+
         # Publishers
         self.detections_pub = self.create_publisher(Detection2DArray, '/dog_vision/detections', 10)
         self.target_pose_pub = self.create_publisher(PoseStamped, '/dog_vision/target_pose', 10)
         self.approach_pose_pub = self.create_publisher(PoseStamped, '/dog_vision/approach_pose', 10)
         self.confirmed_pub = self.create_publisher(Bool, '/dog_vision/target_confirmed', 10)
-        self.debug_img_pub = self.create_publisher(Image, '/dog_vision/debug_image', 10)
+        self.debug_img_pub = self.create_publisher(Image, '/dog_vision/debug_image', image_qos)
 
         # Subscribers
         self.latest_depth_img: Optional[np.ndarray] = None
@@ -392,7 +445,7 @@ class DogVisionNode(Node):
         info_top = self.get_parameter('info_topic').value
         map_top = self.get_parameter('map_topic').value
 
-        self.create_subscription(Image, color_top, self.on_color_image, 10)
+        self.create_subscription(Image, color_top, self.on_color_image, image_qos)
         if self.depth_source == 'lidar':
             self.create_subscription(PointCloud2, lidar_top, self.on_lidar_cloud, 10)
             self.get_logger().info(f"Depth source: LiDAR ({lidar_top})")
@@ -506,6 +559,45 @@ class DogVisionNode(Node):
                     target_frame=self.get_parameter('global_frame').value
                 )
 
+            # Fallback to monocular pinhole geometric estimation if depth sensor has no return
+            if pose_map is None and best_box.height > 10:
+                img_h, img_w = bgr.shape[:2]
+                fx = 0.8 * img_w
+                fy = 0.8 * img_w
+                cx = img_w / 2.0
+                cy = img_h / 2.0
+                if self.latest_camera_info is not None and len(self.latest_camera_info.k) >= 6:
+                    if self.latest_camera_info.k[0] > 0:
+                        fx = self.latest_camera_info.k[0]
+                        fy = self.latest_camera_info.k[4]
+                        cx = self.latest_camera_info.k[2]
+                        cy = self.latest_camera_info.k[5]
+                nominal_cone_h = 0.45  # Standard 45cm traffic cone
+                est_z = max(0.3, min(15.0, (fy * nominal_cone_h) / float(best_box.height)))
+                est_x = ((best_box.center[0] - cx) * est_z) / fx
+                est_y = ((best_box.center[1] - cy) * est_z) / fy
+
+                opt_frame = self.get_parameter('optical_frame').value
+                pose_opt = PoseStamped()
+                pose_opt.header.stamp = msg.header.stamp
+                pose_opt.header.frame_id = opt_frame
+                pose_opt.pose.position.x = float(est_x)
+                pose_opt.pose.position.y = float(est_y)
+                pose_opt.pose.position.z = float(est_z)
+                pose_opt.pose.orientation.w = 1.0
+
+                try:
+                    t_frame = self.get_parameter('global_frame').value
+                    if self.tf_buffer.can_transform(t_frame, opt_frame, rclpy.time.Time(), timeout=rclpy.duration.Duration(seconds=0.05)):
+                        pose_map = self.tf_buffer.transform(pose_opt, t_frame)
+                    else:
+                        pose_map = pose_opt
+                except Exception:
+                    pose_map = pose_opt
+
+                surf_depth = est_z
+                valid_cnt = 1
+
             if pose_map is not None:
                 target_pose_map = pose_map
                 self.target_pose_pub.publish(pose_map)
@@ -547,10 +639,13 @@ class DogVisionNode(Node):
         # 4. Debug Image Visualization
         debug_img = bgr.copy()
         for b in valid_boxes:
-            cv2.rectangle(debug_img, (b.xmin, b.ymin), (b.xmax, b.ymax), (0, 165, 255), 2)
-            label = f"{engine_used}:{b.class_name} {b.confidence:.2f} (org:{b.orange_ratio:.2f})"
-            cv2.putText(debug_img, label, (b.xmin, max(20, b.ymin - 8)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 165, 255), 2)
+            box_color = (0, 255, 0) if self.tracker.is_confirmed else (0, 215, 255)
+            cv2.rectangle(debug_img, (b.xmin, b.ymin), (b.xmax, b.ymax), box_color, 3)
+            label = f"{b.class_name} {b.confidence*100:.0f}%"
+            if surf_depth > 0:
+                label += f" | {surf_depth:.2f}m"
+            cv2.putText(debug_img, label, (b.xmin, max(25, b.ymin - 10)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.75, box_color, 2)
 
         status_text = f"Status: {'CONFIRMED' if self.tracker.is_confirmed else 'SCANNING'} ({len(self.tracker.observations)}/{self.tracker.confirmation_frames})"
         cv2.putText(debug_img, status_text, (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0) if self.tracker.is_confirmed else (0, 255, 255), 2)
@@ -561,7 +656,8 @@ class DogVisionNode(Node):
             cv2.putText(debug_img, coord_text, (15, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 0), 2)
 
         try:
-            debug_msg = numpy_to_imgmsg(debug_img, encoding='bgr8', header=msg.header)
+            debug_msg = self.bridge.cv2_to_imgmsg(debug_img, encoding='bgr8')
+            debug_msg.header = msg.header
             self.debug_img_pub.publish(debug_msg)
         except Exception as e:
             self.get_logger().warn(f"Failed to publish debug image: {e}")

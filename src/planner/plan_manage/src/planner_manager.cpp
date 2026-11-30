@@ -174,67 +174,85 @@ namespace scan_planner
       {
 
         double t;
-        double t_cur = (node_->now() - local_data_.start_time_).seconds();
+        double t_cur = std::min(
+            std::max((node_->now() - local_data_.start_time_).seconds(), 0.0),
+            local_data_.duration_);
 
         vector<double> pseudo_arc_length;
         vector<Eigen::Vector3d> segment_point;
         pseudo_arc_length.push_back(0.0);
         for (t = t_cur; t < local_data_.duration_ + 1e-3; t += ts)
         {
-          segment_point.push_back(local_data_.position_traj_.evaluateDeBoorT(t));
-          if (t > t_cur)
+          segment_point.push_back(local_data_.position_traj_.evaluateDeBoorT(
+              std::min(t, local_data_.duration_)));
+          if (segment_point.size() >= 2)
           {
             pseudo_arc_length.push_back((segment_point.back() - segment_point[segment_point.size() - 2]).norm() + pseudo_arc_length.back());
           }
         }
-        t -= ts;
+        if (segment_point.empty())
+        {
+          segment_point.push_back(local_data_.position_traj_.evaluateDeBoorT(t_cur));
+        }
+        const double t_stitch = std::min(std::max(t - ts, 0.0), local_data_.duration_);
 
-        double poly_time = (local_data_.position_traj_.evaluateDeBoorT(t) - local_target_pt).norm() / pp_.max_vel_ * 2;
+        double poly_time = (local_data_.position_traj_.evaluateDeBoorT(t_stitch) - local_target_pt).norm() / pp_.max_vel_ * 2;
         if (poly_time > ts)
         {
-          PolynomialTraj gl_traj = PolynomialTraj::one_segment_traj_gen(local_data_.position_traj_.evaluateDeBoorT(t),
-                                                                        local_data_.velocity_traj_.evaluateDeBoorT(t),
-                                                                        local_data_.acceleration_traj_.evaluateDeBoorT(t),
+          PolynomialTraj gl_traj = PolynomialTraj::one_segment_traj_gen(local_data_.position_traj_.evaluateDeBoorT(t_stitch),
+                                                                        local_data_.velocity_traj_.evaluateDeBoorT(t_stitch),
+                                                                        local_data_.acceleration_traj_.evaluateDeBoorT(t_stitch),
                                                                         local_target_pt, local_target_vel, Eigen::Vector3d::Zero(), poly_time);
 
           for (t = ts; t < poly_time; t += ts)
           {
-            if (!pseudo_arc_length.empty())
-            {
-              segment_point.push_back(gl_traj.evaluate(t));
-              pseudo_arc_length.push_back((segment_point.back() - segment_point[segment_point.size() - 2]).norm() + pseudo_arc_length.back());
-            }
-            else
-            {
-              RCLCPP_ERROR(node_->get_logger(), "pseudo_arc_length is empty; aborting replan");
-              continuous_failures_count_++;
-              return false;
-            }
+            const Eigen::Vector3d prev_pt = segment_point.back();
+            const Eigen::Vector3d next_pt = gl_traj.evaluate(t);
+            segment_point.push_back(next_pt);
+            pseudo_arc_length.push_back((next_pt - prev_pt).norm() + pseudo_arc_length.back());
           }
+        }
+
+        if (pseudo_arc_length.size() < 2 || segment_point.size() != pseudo_arc_length.size() || pseudo_arc_length.back() < 1e-4)
+        {
+          flag_force_polynomial = true;
+          flag_regenerate = true;
+          continue;
         }
 
         double sample_length = 0;
         double cps_dist = pp_.ctrl_pt_dist * 1.5; // cps_dist will be divided by 1.5 in the next
         size_t id = 0;
+        constexpr size_t kMaxInitPointSetSize = 2000;
         do
         {
           cps_dist /= 1.5;
           point_set.clear();
           sample_length = 0;
           id = 0;
-          while ((id <= pseudo_arc_length.size() - 2) && sample_length <= pseudo_arc_length.back())
+          while ((id + 1 < pseudo_arc_length.size()) && sample_length <= pseudo_arc_length.back())
           {
-            if (sample_length >= pseudo_arc_length[id] && sample_length < pseudo_arc_length[id + 1])
+            const double seg_len = pseudo_arc_length[id + 1] - pseudo_arc_length[id];
+            if (seg_len > 1e-9 && sample_length >= pseudo_arc_length[id] && sample_length < pseudo_arc_length[id + 1])
             {
-              point_set.push_back((sample_length - pseudo_arc_length[id]) / (pseudo_arc_length[id + 1] - pseudo_arc_length[id]) * segment_point[id + 1] +
-                                  (pseudo_arc_length[id + 1] - sample_length) / (pseudo_arc_length[id + 1] - pseudo_arc_length[id]) * segment_point[id]);
+              point_set.push_back((sample_length - pseudo_arc_length[id]) / seg_len * segment_point[id + 1] +
+                                  (pseudo_arc_length[id + 1] - sample_length) / seg_len * segment_point[id]);
               sample_length += cps_dist;
+              if (point_set.size() >= kMaxInitPointSetSize)
+                break;
             }
             else
               id++;
           }
           point_set.push_back(local_target_pt);
-        } while (point_set.size() < 7); // If the start point is very close to end point, this will help
+        } while (point_set.size() < 7 && cps_dist > 1e-4 && point_set.size() < kMaxInitPointSetSize); // If the start point is very close to end point, this will help
+
+        if (point_set.size() < 7)
+        {
+          flag_force_polynomial = true;
+          flag_regenerate = true;
+          continue;
+        }
 
         start_end_derivatives.push_back(local_data_.velocity_traj_.evaluateDeBoorT(t_cur));
         start_end_derivatives.push_back(local_target_vel);

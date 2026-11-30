@@ -17,6 +17,7 @@ setup(
         ),
         ("share/" + package_name, ["package.xml"]),
         (os.path.join("share", package_name, "launch"), glob("launch/*.launch.py")),
+        (os.path.join("share", package_name, "rviz"), glob("rviz/*.rviz")),
     ],
     install_requires=["setuptools", "scipy"],
     tests_require=["pytest"],
@@ -29,6 +30,8 @@ setup(
         "console_scripts": [
             "bridge_node = pct_scan_bridge.bridge_node:main",
             "pct_route_smoke = pct_scan_bridge.route_smoke:main",
+            "zsibot_odom_adapter = pct_scan_bridge.zsibot_odom_adapter:main",
+            "zsibot_cmd_vel_bridge = pct_scan_bridge.zsibot_cmd_vel_bridge:main",
         ],
     },
 )

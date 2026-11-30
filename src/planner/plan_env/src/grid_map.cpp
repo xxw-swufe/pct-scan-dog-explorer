@@ -1,6 +1,7 @@
 #include "plan_env/grid_map.h"
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 
@@ -52,6 +53,7 @@ void GridMap::initMap(rclcpp::Node *node)
   load_parameter(node_, "grid_map.p_min", mp_.p_min_, -1.0);
   load_parameter(node_, "grid_map.p_max", mp_.p_max_, -1.0);
   load_parameter(node_, "grid_map.p_occ", mp_.p_occ_, -1.0);
+  load_parameter(node_, "grid_map.min_ray_length", mp_.min_ray_length_, 0.45);
   load_parameter(node_, "grid_map.max_ray_length", mp_.max_ray_length_, -0.1);
 
   load_parameter(node_, "grid_map.vis_height", mp_.vis_height_, 0.3);
@@ -64,12 +66,24 @@ void GridMap::initMap(rclcpp::Node *node)
   load_parameter(node_, "grid_map.sensor_type", mp_.sensor_type_, string("lidar"));
   load_parameter(node_, "grid_map.cloud_is_world", mp_.cloud_is_world_, true);
   load_parameter(node_, "grid_map.need_extrinsic", mp_.need_extrinsic_, true);
-
+  std::vector<double> lidar_extrinsic_translation;
+  std::vector<double> lidar_extrinsic_rotation;
+  load_parameter(node_, "grid_map.lidar_extrinsic_translation",
+                 lidar_extrinsic_translation, std::vector<double>{-0.01100, -0.02329, 0.04412});
+  load_parameter(node_, "grid_map.lidar_extrinsic_rotation",
+                 lidar_extrinsic_rotation,
+                 std::vector<double>{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0});
+  if (lidar_extrinsic_translation.size() != 3 || lidar_extrinsic_rotation.size() != 9)
+  {
+    throw std::runtime_error(
+        "grid_map.lidar_extrinsic_translation must contain 3 values and "
+        "grid_map.lidar_extrinsic_rotation must contain 9 row-major values");
+  }
   mp_.lidar_extrinsic_ <<
-      1.0, 0.0, 0.0, -0.01100,
-      0.0, 1.0, 0.0, -0.02329,
-      0.0, 0.0, 1.0,  0.04412,
-      0.0, 0.0, 0.0,  1.00000;
+      lidar_extrinsic_rotation[0], lidar_extrinsic_rotation[1], lidar_extrinsic_rotation[2], lidar_extrinsic_translation[0],
+      lidar_extrinsic_rotation[3], lidar_extrinsic_rotation[4], lidar_extrinsic_rotation[5], lidar_extrinsic_translation[1],
+      lidar_extrinsic_rotation[6], lidar_extrinsic_rotation[7], lidar_extrinsic_rotation[8], lidar_extrinsic_translation[2],
+      0.0, 0.0, 0.0, 1.0;
 
   mp_.depth_extrinsic_ <<
       0.0,  0.707107, 0.707107, -0.15170,
@@ -912,10 +926,14 @@ void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr 
     else
     {
       const Eigen::Vector3d pt_sensor(pt.x, pt.y, pt.z);
+      if (pt_sensor.norm() < mp_.min_ray_length_)
+        continue;
       pt_world = sensor_r * pt_sensor + ray_pos;
     }
     const Eigen::Vector3d devi = pt_world - ray_pos;
     const double ray_length = devi.norm();
+    if (ray_length < mp_.min_ray_length_)
+      continue;
     const bool in_local_range =
         fabs(devi(0)) <= mp_.local_update_range_(0) && fabs(devi(1)) <= mp_.local_update_range_(1) &&
         fabs(devi(2)) <= mp_.local_update_range_(2);

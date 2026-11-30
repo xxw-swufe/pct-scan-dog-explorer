@@ -23,12 +23,14 @@ set +u
 source /opt/ros/humble/setup.bash
 
 PCT_DEPS_ROOT="${PCT_DEPS_ROOT:-$PCT_SCAN_PROJECT_ROOT/.deps/install}"
-if [[ ! -f "$PCT_DEPS_ROOT/gtsam-4.2/lib/libgtsam.so.4" ]]; then
+if [[ -f "$PCT_DEPS_ROOT/gtsam-4.2/lib/libgtsam.so.4" ]]; then
+  export LD_LIBRARY_PATH="$PCT_DEPS_ROOT/gtsam-4.2/lib:$PCT_DEPS_ROOT/osqp-1.0.0/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+elif [[ -f /usr/local/lib/libgtsam.so.4 || -f /usr/lib/aarch64-linux-gnu/libgtsam.so.4 ]]; then
+  export LD_LIBRARY_PATH="/usr/local/lib:/opt/osqp-1.0.0/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+else
   echo "[pct-scan] PCT dependencies are missing. Run ./scripts/setup_pct_dependencies.sh." >&2
   return 2
 fi
-
-export LD_LIBRARY_PATH="$PCT_DEPS_ROOT/gtsam-4.2/lib:$PCT_DEPS_ROOT/osqp-1.0.0/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 source "$PCT_SCAN_PROJECT_ROOT/install/setup.bash"
 set -u
 

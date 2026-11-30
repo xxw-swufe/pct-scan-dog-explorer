@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from geometry_msgs.msg import PointStamped, PoseStamped
+from nav_msgs.msg import Odometry
 import numpy as np
+from rclpy.qos import qos_profile_sensor_data
 
 from pct_planner import planner_node as upstream_planner_node
 
@@ -23,7 +26,55 @@ class PCTScanBridge(upstream_planner_node.PCTPlanner):
         # Override it only inside this bridge process; the dependency checkout
         # and its installed files stay untouched.
         upstream_planner_node.TomogramPlanner = DynamicLayerTomogramPlanner
+        self._latest_odom_xyz: tuple[float, float, float] | None = None
         super().__init__()
+        self.declare_parameter("auto_start_from_odom", False)
+        self.declare_parameter("odom_topic", "")
+        self.declare_parameter("odom_z_offset", 0.0)
+        self.auto_start_from_odom = bool(
+            self.get_parameter("auto_start_from_odom").value
+        )
+        self.odom_topic = str(self.get_parameter("odom_topic").value)
+        self.odom_z_offset = float(self.get_parameter("odom_z_offset").value)
+        self._odom_sub = None
+        if self.auto_start_from_odom and self.odom_topic:
+            self._odom_sub = self.create_subscription(
+                Odometry,
+                self.odom_topic,
+                self._odom_cb,
+                qos_profile_sensor_data,
+            )
+            self.get_logger().info(
+                "PCT start pose will auto-track live odometry from "
+                f"{self.odom_topic} (z_offset={self.odom_z_offset:.2f} m)"
+            )
+
+    def _odom_cb(self, msg: Odometry) -> None:
+        pos = msg.pose.pose.position
+        self._latest_odom_xyz = (float(pos.x), float(pos.y), float(pos.z))
+
+    def _refresh_start_from_odom_if_available(self) -> bool:
+        if not self.auto_start_from_odom or self._latest_odom_xyz is None:
+            return False
+        x, y, z = self._latest_odom_xyz
+        if not (np.isfinite(x) and np.isfinite(y) and np.isfinite(z)):
+            return False
+        return self.set_start(
+            x,
+            y,
+            z + self.odom_z_offset,
+            plan=False,
+            update_marker=self.enable_interactive_markers,
+        )
+
+    def goal_pose_cb(self, msg: PoseStamped) -> None:
+        self._refresh_start_from_odom_if_available()
+        super().goal_pose_cb(msg)
+
+    def clicked_point_cb(self, msg: PointStamped) -> None:
+        if self.clicked_point_mode == "goal":
+            self._refresh_start_from_odom_if_available()
+        super().clicked_point_cb(msg)
 
     def configure_scene(self, scene_name):
         # The upstream node calls configure_scene() after rclpy.Node has been

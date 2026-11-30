@@ -4,6 +4,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -39,6 +40,9 @@ def generate_launch_description():
         DeclareLaunchArgument("scene_goal_x", default_value="0.0"),
         DeclareLaunchArgument("scene_goal_y", default_value="0.0"),
         DeclareLaunchArgument("scene_goal_z", default_value="0.0"),
+        DeclareLaunchArgument("auto_start_from_odom", default_value="false"),
+        DeclareLaunchArgument("odom_topic", default_value=""),
+        DeclareLaunchArgument("odom_z_offset", default_value="0.0"),
     ]
 
     node = Node(
@@ -96,6 +100,15 @@ def generate_launch_description():
                 "scene_goal_x": LaunchConfiguration("scene_goal_x"),
                 "scene_goal_y": LaunchConfiguration("scene_goal_y"),
                 "scene_goal_z": LaunchConfiguration("scene_goal_z"),
+                "auto_start_from_odom": ParameterValue(
+                    LaunchConfiguration("auto_start_from_odom"), value_type=bool
+                ),
+                "odom_topic": ParameterValue(
+                    LaunchConfiguration("odom_topic"), value_type=str
+                ),
+                "odom_z_offset": ParameterValue(
+                    LaunchConfiguration("odom_z_offset"), value_type=float
+                ),
             }
         ],
     )

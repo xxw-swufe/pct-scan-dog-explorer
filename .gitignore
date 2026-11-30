@@ -59,4 +59,4 @@ Thumbs.db
 # Download/generate these locally through the scripts documented in README.
 /assets/spiral/pcd/*.pcd
 /assets/spiral/tomogram/*.pickle
-/assets/spiral/routes/*.csv
+/assets/spiral/routes/*.csv/core
